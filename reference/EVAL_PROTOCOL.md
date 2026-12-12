@@ -1,0 +1,28 @@
+# Evaluation protocol
+
+## What the included runner measures
+
+1. Prompt artifact quality: generator receives only the request; an independent model call sees the request, generated artifact, case criteria and disqualifying conditions. It returns PASS, FAIL or NOT_VERIFIED with evidence. Version names are hidden; writing style may still reveal them. The case E26 word limit is checked mechanically.
+2. Limited downstream text behavior: for nine synthetic tasks, the generated instructions are passed to a text-only executor with separate input. Exact text or strict typed JSON equality determines success. No shell, browser or repo editing is provided. Coding prompts are assessed at the artifact layer only; this is not SWE-bench or an actual coding-agent benchmark.
+
+Separate scores are reported for these layers. Do not mix them into one headline metric. Malformed judge output or unavailable model calls become NOT_VERIFIED. Incomplete trials are retained, and pass@k / pass^k are omitted when not all applicable trials are verified. No hidden retries. Token metrics are provider-reported partial sums with coverage counts; word count is not token cost. Wall-time sum is call duration, not total infrastructure latency. Pricing is not estimated. The judge itself consumes resources and must be considered in deployment costs.
+
+## Data and comparison
+
+`evals/cases.jsonl` has 44 synthetic cases: 23 adapted from v3, 12 new prompt-level cases, and 9 downstream cases. Development/validation/test tags are predefined. They are illustrative and publicly bundled, so **test is only a held-out split for the runner's optimization procedure**, not a secret or independently collected holdout. For release claims, replace it with fresh, representative data not exposed to the optimizer or authors. Keep related tasks grouped, and avoid near-duplicate leakage. Add real user failures as they occur.
+
+The default comparison is v3 vs v4, core instructions only, same text model settings and evaluator for each. Optional references are not automatically retrieved by this runner; testing a real retrieval harness requires a separate integration. Set actual model IDs (prefer snapshots), preserve full configuration and use equivalent isolated environments. Randomization controls execution order, not provider sampling. If grading with the same model family, document correlated biases. Calibrate on human-labeled examples, including hard failures, before using scores to make decisions. Consider counterbalanced blinded pairwise human/model evaluation for subjective outputs, but this runner does not implement that mode.
+
+## Candidate selection
+
+`optimize` evaluates baseline on validation, then for each bounded round runs development cases, sends only development failure evidence and the current prompt to a revision model, and evaluates the candidate on validation. The gate rejects incomplete/mismatched runs, any per-case reduction in prompt or downstream pass counts, any increase in disqualifying failures, or any remaining candidate disqualifying failure. The candidate must improve at least one pass count, reduce a hard failure, or shorten the system prompt by at least 10% in characters while preserving measured validation counts. These thresholds are deliberately conservative policy defaults, not statistical significance tests. Repeated trials reduce but do not eliminate sampling noise. The selected file is provisional. No baseline is overwritten. No test cases or labels are sent to the optimizer.
+
+Run a separate comparison against new held-out cases before adoption. If it regresses, keep the baseline; do not tune against the held-out results and still call them held-out. Review actual diffs and failure evidence. Prefer human-reviewed prompt changes for high-stakes systems.
+
+## Real coding-agent extension (not implemented)
+
+For agent-level effectiveness, use a real target harness and controlled fixtures: fresh git worktree per attempt, known baseline tests and acceptance tests, exact permissions, fixed runtime limits, no network by default, captured changes and actual build/test/user-flow results. For UI, evaluate rendered screens and interactions. Never execute arbitrary model-generated commands in the benchmark host. Measure end-to-end task completion, regressions, tool calls, user interventions, latency and cost. Use immutable/independent graders where possible. Keep generator prompts, executor transcripts, checks and outcomes separate. Do not label artifact-layer success as working code.
+
+## Security and cost
+
+Live mode is opt-in. It sends full requests, generated text and potentially failure records to the configured provider, so use synthetic/redacted data and a trusted adapter. Local outputs include raw model text: protect the run directory and do not commit secrets. The runner has a maximum request-count budget, per-call output-token cap (honored by provider/adapter), and timeout, not a monetary or total-input-token cap. No code generated by the model is executed. A custom command adapter is explicitly trusted, can itself do anything its permissions allow, and must be isolated appropriately. No third-party dependencies are needed for the built-in runner.
